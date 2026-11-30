@@ -2876,6 +2876,10 @@ async def api_draft_rooms():
         ensure_draft_schema(cursor)
         cursor.execute("SELECT * FROM draft_rooms ORDER BY id DESC")
         rooms = [dict(r) for r in cursor.fetchall()]
+        for rm in rooms:
+            if not rm.get("team_order"):
+                cursor.execute("SELECT fantasy_team FROM draft_teams WHERE room_id = ? ORDER BY draft_order ASC, id ASC", (rm["id"],))
+                rm["team_order"] = [t[0] for t in cursor.fetchall() if t[0]]
         conn.commit()
         return JSONResponse({"ok": True, "rooms": rooms})
     finally:
