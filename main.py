@@ -328,7 +328,11 @@ def ensure_stats_columns(cursor):
         cursor.execute("ALTER TABLE player_daily_stats ADD COLUMN pitch_hbp INTEGER DEFAULT 0")
 
 
+_EXTENDED_SCHEMA_READY = False
 def ensure_extended_schema(cursor):
+    global _EXTENDED_SCHEMA_READY
+    if _EXTENDED_SCHEMA_READY:
+        return
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS players (
             player_id TEXT PRIMARY KEY,
@@ -978,7 +982,6 @@ def get_schedule_games(week_key: str | None = None) -> list[dict]:
 def calc_team_12_cats(fantasy_team: str, date_filter: str = "ALL", week_key: str = "ALL"):
     conn = get_db()
     cursor = conn.cursor()
-    ensure_extended_schema(cursor)
     team_clean = (fantasy_team or "").strip()
 
     agg = {
