@@ -3,8 +3,8 @@ import os
 import sqlite3
 import threading
 import time
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware, Request
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
