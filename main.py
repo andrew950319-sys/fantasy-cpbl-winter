@@ -244,7 +244,8 @@ class SeedWinterPayload(BaseModel):
 
 
 def get_db():
-    conn = sqlite3.connect("fantasy_league.db")
+    db_file = os.environ.get("SQLITE_PATH") or "fantasy_league.db"
+    conn = sqlite3.connect(db_file)
     conn.row_factory = sqlite3.Row
     return conn
 
