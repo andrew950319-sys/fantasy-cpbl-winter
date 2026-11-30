@@ -1479,12 +1479,13 @@ def build_standings_board(cursor, today_str: str | None = None) -> tuple[list[di
         if not leader or item["team"] == leader["team"]:
             item["elim_disp"] = "-"
         else:
-            max_opp_wins = leader["w"] + remaining_weeks
-            max_self_wins = item["w"] + remaining_weeks
+            rem_cat_wins = max(0, int(remaining_weeks or 0)) * 12
+            max_opp_wins = leader["w"] + rem_cat_wins
+            max_self_wins = item["w"] + rem_cat_wins
             if max_self_wins < leader["w"]:
                 item["elim_disp"] = "淘汰"
             else:
-                e_num = (max_opp_wins - item["w"]) - remaining_weeks + 1
+                e_num = (max_opp_wins - item["w"]) - rem_cat_wins + 1
                 item["elim_disp"] = str(max(0, e_num))
 
     return board_list, week_history
