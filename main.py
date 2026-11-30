@@ -1422,13 +1422,13 @@ def build_standings_board(cursor, today_str: str | None = None) -> tuple[list[di
     for r in rows:
         ta, tb = r["team_a"], r["team_b"]
         if ta in records:
-            records[ta]["w"] += r["team_a_series_w"]
-            records[ta]["l"] += r["team_a_series_l"]
-            records[ta]["t"] += r["team_a_series_t"]
+            records[ta]["w"] += r["team_a_cat_w"]
+            records[ta]["l"] += r["team_a_cat_l"]
+            records[ta]["t"] += r["team_a_cat_t"]
         if tb in records:
-            records[tb]["w"] += r["team_b_series_w"]
-            records[tb]["l"] += r["team_b_series_l"]
-            records[tb]["t"] += r["team_b_series_t"]
+            records[tb]["w"] += r["team_b_cat_l"]
+            records[tb]["l"] += r["team_b_cat_w"]
+            records[tb]["t"] += r["team_b_cat_t"]
 
         try:
             details = json.loads(r.get("details_json") or "[]")
@@ -1443,12 +1443,12 @@ def build_standings_board(cursor, today_str: str | None = None) -> tuple[list[di
             "team_a_cat_w": r["team_a_cat_w"],
             "team_a_cat_l": r["team_a_cat_l"],
             "team_a_cat_t": r["team_a_cat_t"],
-            "team_a_sw": r["team_a_series_w"],
-            "team_a_sl": r["team_a_series_l"],
-            "team_a_st": r["team_a_series_t"],
-            "team_b_sw": r["team_b_series_w"],
-            "team_b_sl": r["team_b_series_l"],
-            "b_st": r["team_b_series_t"],
+            "team_a_sw": r["team_a_cat_w"],
+            "team_a_sl": r["team_a_cat_l"],
+            "team_a_st": r["team_a_cat_t"],
+            "team_b_sw": r["team_b_cat_l"],
+            "team_b_sl": r["team_b_cat_w"],
+            "b_st": r["team_b_cat_t"],
             "details": details,
         })
 
