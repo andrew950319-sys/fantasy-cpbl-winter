@@ -3,13 +3,21 @@ import os
 import sqlite3
 import threading
 import time
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware, Request
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from cpbl_fetcher import cleanup_stale_winter_games, import_cpbl_game, sync_awb_schedule
 
 app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 templates = Jinja2Templates(directory="templates")
 
 ENABLE_ADMIN = os.environ.get("ENABLE_ADMIN", "true").strip().lower() in (
