@@ -12,9 +12,9 @@ function renderTeamBudgets(preserve=true){
 async function loadRooms(){
   const d=await(await fetch("/api/draft/rooms")).json();
   const el=document.getElementById("roomsList");
-  if(!d.ok){el.innerHTML="<div class="muted">無法讀取房間列表</div>";return;}
+  if(!d.ok){el.innerHTML="<div class='muted'>無法讀取房間列表</div>";return;}
   const list=d.rooms||[];
-  if(!list.length){el.innerHTML="<div class="muted">目前尚未建立任何選秀房間。</div>";return;}
+  if(!list.length){el.innerHTML="<div class='muted'>目前尚未建立任何選秀房間。</div>";return;}
   el.innerHTML=list.map(r=>{
     const teams=Array.isArray(r.team_order)?r.team_order.join(" → "):(r.team_order||"-");
     return `<div class="room-item"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div><strong>#${r.id} ${r.title}</strong> <span class="badge">${r.mode}</span> <span class="badge">${r.status}</span></div><div class="muted">預算 $${r.budget_per_team}｜上限 ${r.picks_per_team} 人｜${r.turn_seconds}s</div></div><div class="muted" style="margin-bottom:8px">队伍：${teams}｜入队：${r.target_slot}｜池：${r.pool_mode}</div><div class="row" style="margin-bottom:0"><button type="button" onclick="ctrlRoom(${r.id},'start')">開始選秀</button><button type="button" class="secondary" onclick="ctrlRoom(${r.id},'finish')">結束並匯入名單</button><a href="/draft" style="color:#38bdf8;font-size:13px;margin-left:6px">前往前台加入 →</a></div></div>`;
@@ -51,4 +51,4 @@ document.getElementById("teamsInput").addEventListener("input",()=>renderTeamBud
 document.getElementById("budgetInput").addEventListener("input",()=>{const defB=Number(document.getElementById("budgetInput").value||260);document.querySelectorAll("#teamBudgetsGrid input[data-team]").forEach(inp=>{if(!inp.dataset.edited)inp.value=defB;});});
 document.addEventListener("input",e=>{if(e.target&&e.target.matches("#teamBudgetsGrid input[data-team]"))e.target.dataset.edited="1";});
 renderTeamBudgets(false);loadRooms();
-</script><script>(function(){var isLocal=(location.hostname==="127.0.0.1"||location.hostname==="localhost");if(!isLocal)return;document.querySelectorAll("a[href="/draft"]").forEach(function(a){if(a.textContent.indexOf("前台")===-1){a.setAttribute("href","/draft/admin");}});})();</script></body></html>
+</script><script>(function(){var isLocal=(location.hostname==="127.0.0.1"||location.hostname==="localhost");if(!isLocal)return;document.querySelectorAll('a[href="/draft"]').forEach(function(a){if(a.textContent.indexOf("前台")===-1){a.setAttribute("href","/draft/admin");}});})();</script></body></html>
