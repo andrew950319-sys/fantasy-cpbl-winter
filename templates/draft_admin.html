@@ -39,8 +39,7 @@ async function createRoom(){
     pool_mode:document.getElementById("poolModeInput").value,
     room_password:document.getElementById("pwInput").value,
     team_order:rawTeams.length?rawTeams:["台灣山林","台灣海洋"],
-    custom_pool_ids:(()=>{const el=document.getElementById("customPoolInput");const raw=el?el.value:"";return raw.split(/[,
-]/).map(s=>s.trim()).filter(Boolean);})(),
+    custom_pool_ids:(()=>{const el=document.getElementById("customPoolInput");const raw=el?el.value:"";return raw.split(",").join(String.fromCharCode(10)).split(String.fromCharCode(10)).map(s=>s.trim()).filter(Boolean);})(),
     team_budgets:teamBudgets,
     team_passwords:(()=>{const m={};document.querySelectorAll("#teamBudgetsGrid input[data-team-pw]").forEach(inp=>{m[inp.dataset.teamPw]=inp.value.trim();});return m;})()
   };
