@@ -1,61 +1,54 @@
 <!doctype html><html lang='zh-Hant'><head><meta charset='utf-8'/><meta name='viewport' content='width=device-width,initial-scale=1'/><title>選秀後台 - 房間設定</title><style>body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}nav{background:#1e293b;padding:12px 20px;display:flex;gap:12px;flex-wrap:wrap;border-bottom:1px solid #334155}nav a{color:#cbd5e1;text-decoration:none;font-weight:600;padding:6px 12px;border-radius:6px;background:#0f172a;border:1px solid #334155}nav a.active{color:#38bdf8;border-color:#38bdf8}.wrap{max-width:1280px;margin:20px auto;padding:0 16px;display:grid;gap:16px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}.card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:16px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}label{font-size:13px;color:#cbd5e1;display:flex;flex-direction:column;gap:4px}input,select,button{background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:8px 11px;font-size:14px}button{background:#0284c7;border-color:#0284c7;font-weight:600;cursor:pointer}button:hover{background:#0369a1}button.secondary{background:#334155;border-color:#475569}.muted{color:#94a3b8;font-size:13px}.msg{color:#fbbf24;font-size:13px;min-height:18px}.room-item{border:1px solid #334155;border-radius:8px;padding:10px 12px;margin-bottom:8px;background:#0f172a}.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:#1e293b;border:1px solid #475569;color:#38bdf8}</style></head><body><nav><a href='/'>首頁</a><a href='/roster'>名單</a><a href='/standings'>戰績</a><a href='/matchup'>調度</a><a href='/draft'>前台加入</a><a href='/draft/admin' class='active'>選秀設定</a></nav><div class='wrap'><div class='grid2'><div class='card'><strong>建立 / 設定選秀房間</strong><div class='muted' style='margin:4px 0 12px'>設定房間名稱、模式、預算、每位上限、秒數、密碼與隊伍順序</div><div class='row'><label style='flex:1;min-width:180px'>房間名稱<input id='titleInput' placeholder='例：2026 季前選秀'/></label><label>選秀模式<select id='modeInput'><option value='AUCTION'>競標選秀 (AUCTION)</option><option value='SNAKE'>蛇形選秀 (SNAKE)</option><option value='LINEAR'>直線選秀 (LINEAR)</option></select></label><label>入隊位置<select id='slotInput'><option value='ACTIVE'>先發/輪值 (ACTIVE)</option><option value='MINORS'>小聯盟/替補 (MINORS)</option></select></label></div><div class='row'><label>每隊預算<input id='budgetInput' type='number' value='260' min='0' style='width:95px'/></label><label>每隊上限<input id='picksInput' type='number' value='25' min='1' max='60' style='width:95px'/></label><label>回合秒數<input id='secInput' type='number' value='30' min='5' max='600' style='width:95px'/></label><label>延長秒數<input id='extInput' type='number' value='10' min='3' max='120' style='width:95px'/></label></div><div id='teamBudgetsBox' style='margin-bottom:10px'><div class='muted' style='margin-bottom:6px'>各隊個別選秀金（留空或未修改則套用上方「每隊預算」）</div><div id='teamBudgetsGrid' class='row' style='margin-bottom:0'></div></div><div class='row'><label>球員池<select id='poolModeInput'><option value='FA'>自由球員 (FA)</option><option value='CUSTOM'>自訂名單 (CUSTOM)</option></select></label><label>房間密碼<input id='pwInput' type='text' placeholder='留空免密碼' style='width:140px'/></label><label style='flex:1;min-width:180px'>參與隊伍順序（逗號分隔）<input id='teamsInput' placeholder='台灣山林, 台灣海洋'/></label></div><div class='row' style='margin-bottom:0'><button type='button' onclick='createRoom()'>建立選秀房間</button><button type='button' class='secondary' onclick='loadRooms()'>重新整理列表</button></div><div id='adminMsg' class='msg' style='margin-top:8px'></div></div><div class='card'><div class='row' style='justify-content:space-between'><strong>現有選秀房間與控制</strong><span class='muted'>開始 / 結束房間</span></div><div id='roomsList' style='margin-top:8px'></div></div></div></div><script>
-async function loadRooms(){
-  const d=await(await fetch('/api/draft/rooms')).json();
-  const el=document.getElementById('roomsList');
-  if(!d.ok){el.innerHTML='<div class="muted">無法讀取房間列表</div>';return;}
-  const list=d.rooms||[];
-  if(!list.length){el.innerHTML='<div class="muted">目前尚未建立任何選秀房間。</div>';return;}
-  el.innerHTML=list.map(r=>{
-    const teams=Array.isArray(r.team_order)?r.team_order.join(' → '):(r.team_order||'-');
-    return `<div class="room-item">
-      <div class="row" style="justify-content:space-between;margin-bottom:6px">
-        <div><strong>#${r.id} ${r.title}</strong> <span class="badge">${r.mode}</span> <span class="badge">${r.status}</span></div>
-        <div class="muted">預算 $${r.budget_per_team}｜上限 ${r.picks_per_team} 人｜${r.turn_seconds}s</div>
-      </div>
-      <div class="muted" style="margin-bottom:8px">隊伍：${teams}｜入隊：${r.target_slot}｜池：${r.pool_mode}</div>
-      <div class="row" style="margin-bottom:0">
-        <button type="button" onclick="ctrlRoom(${r.id},'start')">開始選秀</button>
-        <button type="button" class="secondary" onclick="ctrlRoom(${r.id},'finish')">結束並匯入名單</button>
-        <a href="/draft" style="color:#38bdf8;font-size:13px;margin-left:6px">前往前台加入 →</a>
-      </div>
-    </div>`;
-  }).join('');
+function parseTeams(){return document.getElementById("teamsInput").value.split(",").map(s=>s.trim()).filter(Boolean);}
+function renderTeamBudgets(preserve=true){
+  const grid=document.getElementById("teamBudgetsGrid");if(!grid)return;
+  const defB=Number(document.getElementById("budgetInput").value||260);
+  const teams=parseTeams();const list=teams.length?teams:["台灣山林","台灣海洋"];
+  const prev={};if(preserve){grid.querySelectorAll("input[data-team]").forEach(inp=>{prev[inp.dataset.team]=inp.value;});}
+  grid.innerHTML=list.map(t=>{const val=(prev[t]!==undefined&&prev[t]!=="")?prev[t]:defB;
+    return `<label style="min-width:120px">${t} 選秀金<input type="number" data-team="${t}" min="0" value="${val}" style="width:110px"/></label>`;
+  }).join("");
 }
-function setMsg(t,ok=false){const m=document.getElementById('adminMsg');m.style.color=ok?'#34d399':'#fbbf24';m.textContent=t||'';}
+async function loadRooms(){
+  const d=await(await fetch("/api/draft/rooms")).json();
+  const el=document.getElementById("roomsList");
+  if(!d.ok){el.innerHTML="<div class="muted">無法讀取房間列表</div>";return;}
+  const list=d.rooms||[];
+  if(!list.length){el.innerHTML="<div class="muted">目前尚未建立任何選秀房間。</div>";return;}
+  el.innerHTML=list.map(r=>{
+    const teams=Array.isArray(r.team_order)?r.team_order.join(" → "):(r.team_order||"-");
+    return `<div class="room-item"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div><strong>#${r.id} ${r.title}</strong> <span class="badge">${r.mode}</span> <span class="badge">${r.status}</span></div><div class="muted">預算 $${r.budget_per_team}｜上限 ${r.picks_per_team} 人｜${r.turn_seconds}s</div></div><div class="muted" style="margin-bottom:8px">队伍：${teams}｜入队：${r.target_slot}｜池：${r.pool_mode}</div><div class="row" style="margin-bottom:0"><button type="button" onclick="ctrlRoom(${r.id},'start')">開始選秀</button><button type="button" class="secondary" onclick="ctrlRoom(${r.id},'finish')">結束並匯入名單</button><a href="/draft" style="color:#38bdf8;font-size:13px;margin-left:6px">前往前台加入 →</a></div></div>`;
+  }).join("");
+}
+function setMsg(t,ok=false){const m=document.getElementById("adminMsg");m.style.color=ok?"#34d399":"#fbbf24";m.textContent=t||"";}
 async function createRoom(){
-  const title=document.getElementById('titleInput').value.trim();
-  const rawTeams=document.getElementById('teamsInput').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const title=document.getElementById("titleInput").value.trim();
+  const rawTeams=parseTeams();
+  const teamBudgets={};document.querySelectorAll("#teamBudgetsGrid input[data-team]").forEach(inp=>{teamBudgets[inp.dataset.team]=Number(inp.value||0);});
   const payload={
-    title:title||'新選秀房',
-    mode:document.getElementById('modeInput').value,
-    target_slot:document.getElementById('slotInput').value,
-    budget_per_team:Number(document.getElementById('budgetInput').value||260),
-    picks_per_team:Number(document.getElementById('picksInput').value||25),
-    turn_seconds:Number(document.getElementById('secInput').value||30),
-    bid_extend_seconds:Number(document.getElementById('extInput').value||10),
-    pool_mode:document.getElementById('poolModeInput').value,
-    room_password:document.getElementById('pwInput').value,
-    team_order:rawTeams.length?rawTeams:['台灣山林','台灣海洋'],    team_budgets:(()=>{const m={};document.querySelectorAll('#teamBudgetsGrid input[data-team]').forEach(inp=>{m[inp.dataset.team]=Number(inp.value||0);});return m;})()
+    title:title||"新選秀房",
+    mode:document.getElementById("modeInput").value,
+    target_slot:document.getElementById("slotInput").value,
+    budget_per_team:Number(document.getElementById("budgetInput").value||260),
+    picks_per_team:Number(document.getElementById("picksInput").value||25),
+    turn_seconds:Number(document.getElementById("secInput").value||30),
+    bid_extend_seconds:Number(document.getElementById("extInput").value||10),
+    pool_mode:document.getElementById("poolModeInput").value,
+    room_password:document.getElementById("pwInput").value,
+    team_order:rawTeams.length?rawTeams:["台灣山林","台灣海洋"],
+    team_budgets:teamBudgets
   };
-  const d=await(await fetch('/api/draft/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
-  if(d.ok){setMsg(`已建立房間 #${d.room_id}「${payload.title}」`,true);document.getElementById('titleInput').value='';await function parseTeams(){return document.getElementById('teamsInput').value.split(',').map(s=>s.trim()).filter(Boolean);}function renderTeamBudgets(preserve=true){const grid=document.getElementById('teamBudgetsGrid');if(!grid)return;const defB=Number(document.getElementById('budgetInput').value||260);const teams=parseTeams();const list=teams.length?teams:['台灣山林','台灣海洋'];const prev={};if(preserve){grid.querySelectorAll('input[data-team]').forEach(inp=>{prev[inp.dataset.team]=inp.value;});}grid.innerHTML=list.map(t=>{const val=(prev[t]!==undefined&&prev[t]!=='')?prev[t]:defB;return `<label style='min-width:120px'>${t} 選秀金<input type='number' data-team='${t}' min='0' value='${val}' style='width:110px'/></label>`;}).join('');}document.getElementById('teamsInput').addEventListener('input',()=>renderTeamBudgets(true));document.getElementById('budgetInput').addEventListener('input',()=>{const grid=document.getElementById('teamBudgetsGrid');const defB=Number(document.getElementById('budgetInput').value||260);if(grid){grid.querySelectorAll('input[data-team]').forEach(inp=>{if(!inp.dataset.edited)inp.value=defB;});}});document.addEventListener('input',e=>{if(e.target&&e.target.matches('#teamBudgetsGrid input[data-team]'))e.target.dataset.edited='1';});renderTeamBudgets(false);loadRooms();}
-  else setMsg(d.error||'建立房間失敗');
+  const d=await(await fetch("/api/draft/rooms",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json();
+  if(d.ok){setMsg(`已建立房間 #${d.room_id}「${payload.title}」`,true);document.getElementById("titleInput").value="";await loadRooms();}
+  else setMsg(d.error||"建立房間失敗");
 }
 async function ctrlRoom(id,action){
-  const d=await(await fetch(`/api/draft/rooms/${id}/${action}`,{method:'POST'})).json();
-  setMsg(d.ok?`房間 #${id} 已執行 ${action}`:(d.error||'操作失敗'),Boolean(d.ok));
+  const d=await(await fetch(`/api/draft/rooms/${id}/${action}`,{method:"POST"})).json();
+  setMsg(d.ok?`房間 #${id} 已執行 ${action}`:(d.error||"操作失敗"),Boolean(d.ok));
   await loadRooms();
 }
-loadRooms();
-</script><script>
-(function(){
-  var isLocal = (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
-  if (!isLocal) return;
-  document.querySelectorAll('a[href="/draft"]').forEach(function(a){
-    if (a.textContent.indexOf('前台') === -1) {
-      a.setAttribute('href', '/draft/admin');
-    }
-  });
-})();
-</script>
-</body></html>
+document.getElementById("teamsInput").addEventListener("input",()=>renderTeamBudgets(true));
+document.getElementById("budgetInput").addEventListener("input",()=>{const defB=Number(document.getElementById("budgetInput").value||260);document.querySelectorAll("#teamBudgetsGrid input[data-team]").forEach(inp=>{if(!inp.dataset.edited)inp.value=defB;});});
+document.addEventListener("input",e=>{if(e.target&&e.target.matches("#teamBudgetsGrid input[data-team]"))e.target.dataset.edited="1";});
+renderTeamBudgets(false);loadRooms();
+</script><script>(function(){var isLocal=(location.hostname==="127.0.0.1"||location.hostname==="localhost");if(!isLocal)return;document.querySelectorAll("a[href="/draft"]").forEach(function(a){if(a.textContent.indexOf("前台")===-1){a.setAttribute("href","/draft/admin");}});})();</script></body></html>
