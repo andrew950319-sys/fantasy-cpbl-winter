@@ -385,17 +385,30 @@ def ensure_extended_schema(cursor):
         cursor.execute("ALTER TABLE cpbl_games ADD COLUMN week_key TEXT DEFAULT ''")
     if "last_fetched_at" not in g_cols:
         cursor.execute("ALTER TABLE cpbl_games ADD COLUMN last_fetched_at TEXT DEFAULT ''")
-    # Seed 2026-11-26 Taiwan Mountain vs Taiwan Sea game if missing
-    cursor.execute("""
-        INSERT OR IGNORE INTO cpbl_games (
-            game_key, year, kind_code, game_sno, game_date, start_time, away_team, home_team, week_key, updated_at
-        )
-        VALUES (
-            '2026_P_20261126_山林_海洋', '2026', 'P', '20261126_山林_海洋',
-            '2026-11-26', '12:05', '台灣山林', '台灣海洋',
-            '2026-11-23_2026-11-29', CURRENT_TIMESTAMP
-        )
-    """)
+    # Seed 2026-11-26 and 2026-12-01..12-04 winter league games if missing
+    for _g_try in range(6):
+        try:
+            cursor.execute("""
+                INSERT OR IGNORE INTO cpbl_games (
+                    game_key, year, kind_code, game_sno, game_date, start_time, away_team, home_team, week_key, updated_at
+                )
+                VALUES
+                    ('2026_P_20261126_山林_海洋', '2026', 'P', '20261126_山林_海洋', '2026-11-26', '12:05', '台灣山林', '台灣海洋', '2026-11-23_2026-11-29', CURRENT_TIMESTAMP),
+                    ('2026_P_43', '2026', 'P', '43', '2026-12-01', '12:05', '日職聯隊', '台灣海洋', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_44', '2026', 'P', '44', '2026-12-01', '18:05', '大學明星', '韓職聯隊', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_45', '2026', 'P', '45', '2026-12-02', '12:05', '韓職聯隊', '日職聯隊', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_46', '2026', 'P', '46', '2026-12-02', '18:05', '台灣山林', '大學明星', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_47', '2026', 'P', '47', '2026-12-03', '12:05', '台灣海洋', '韓職聯隊', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_48', '2026', 'P', '48', '2026-12-03', '18:05', '台灣山林', '日職聯隊', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_49', '2026', 'P', '49', '2026-12-04', '12:05', '台灣山林', '韓職聯隊', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP),
+                    ('2026_P_50', '2026', 'P', '50', '2026-12-04', '18:05', '台灣海洋', '大學明星', '2026-11-30_2026-12-04', CURRENT_TIMESTAMP)
+            """)
+            break
+        except sqlite3.OperationalError as exc:
+            if "locked" in str(exc).lower() and _g_try < 5:
+                time.sleep(0.25 * (_g_try + 1))
+                continue
+            raise
 
     cursor.execute("SELECT 1 FROM team_rosters WHERE roster_slot = 'ACTIVE' AND (lineup_slot IS NULL OR lineup_slot = '' OR UPPER(lineup_slot) = 'BENCH') LIMIT 1")
     if cursor.fetchone() is not None:
@@ -1351,6 +1364,44 @@ def settle_finished_weeks(cursor, today_str: str | None = None, force_week_key: 
     return newly_settled
 
 
+def get_pending_standing_popup(cursor, team_name: str | None, today_str: str | None = None) -> dict | None:
+    d_now = (today_str or date.today().isoformat()).strip()
+    settle_finished_weeks(cursor, d_now)
+    target_team = (team_name or '').strip()
+    if target_team not in STANDINGS_TEST_TEAMS:
+        target_team = STANDINGS_TEST_TEAMS[0]
+    cursor.execute('SELECT * FROM weekly_matchup_results ORDER BY end_date DESC, start_date DESC')
+    rows = [dict(r) for r in cursor.fetchall()]
+    for r in rows:
+        w_key = r['week_key']
+        cursor.execute('SELECT 1 FROM standing_popup_seen WHERE fantasy_team = ? AND week_key = ? LIMIT 1', (target_team, w_key))
+        if cursor.fetchone():
+            continue
+        try:
+            details = json.loads(r.get('details_json') or '[]')
+        except Exception:
+            details = []
+        return {
+            'team': target_team,
+            'week_key': w_key,
+            'week_label': r['week_label'],
+            'start_date': r['start_date'],
+            'end_date': r['end_date'],
+            'team_a': r['team_a'],
+            'team_b': r['team_b'],
+            'team_a_cat_w': r['team_a_cat_w'],
+            'team_a_cat_l': r['team_a_cat_l'],
+            'team_a_cat_t': r['team_a_cat_t'],
+            'team_a_sw': r['team_a_series_w'],
+            'team_a_sl': r['team_a_series_l'],
+            'team_a_st': r['team_a_series_t'],
+            'team_b_sw': r['team_b_series_w'],
+            'team_b_sl': r['team_b_series_l'],
+            'team_b_st': r['team_b_series_t'],
+            'details': details,
+        }
+    return None
+
 def build_standings_board(cursor, today_str: str | None = None) -> tuple[list[dict], list[dict]]:
     d_now = (today_str or date.today().isoformat()).strip()
     settle_finished_weeks(cursor, d_now)
@@ -1654,6 +1705,17 @@ def read_matchup(
         + len(grouped_players["SPECIAL"])
     )
 
+    standing_popup = None
+    try:
+        c_pop = get_db()
+        cur_pop = c_pop.cursor()
+        ensure_extended_schema(cur_pop)
+        standing_popup = get_pending_standing_popup(cur_pop, logged_team, today_str)
+        c_pop.commit()
+        c_pop.close()
+    except Exception:
+        standing_popup = None
+
     response = templates.TemplateResponse(
         request=request,
         name="matchup.html",
@@ -1671,6 +1733,7 @@ def read_matchup(
             "logged_team": logged_team,
             "logged_code": TEAM_CODES.get(logged_team, ""),
             "opponent_team": opponent_team,
+            "standing_popup": standing_popup,
             "available_dates": available_dates,
             "selected_date": selected_date,
             "lineup_dates": lineup_dates,
