@@ -6,7 +6,10 @@ function renderTeamBudgets(preserve=true){
   const teams=parseTeams();const list=teams.length?teams:["台灣山林","台灣海洋"];
   const prev={};if(preserve){grid.querySelectorAll("input[data-team]").forEach(inp=>{prev[inp.dataset.team]=inp.value;});}
   grid.innerHTML=list.map(t=>{const val=(prev[t]!==undefined&&prev[t]!=="")?prev[t]:defB;
-    return `<label style="min-width:120px">${t} 選秀金<input type="number" data-team="${t}" min="0" value="${val}" style="width:110px"/></label>`;
+    return `<div style="display:flex;flex-direction:column;gap:4px;border:1px solid #334155;padding:8px;border-radius:8px;background:#0f172a">
+  <label style="min-width:120px">${t} 選秀金<input type="number" data-team="${t}" min="0" value="${val}" style="width:110px"/></label>
+  <label style="min-width:120px">${t} 隊伍密碼<input type="text" data-team-pw="${t}" placeholder="留空免密碼" style="width:110px"/></label>
+</div>`;
   }).join("");
 }
 async function loadRooms(){
@@ -36,7 +39,8 @@ async function createRoom(){
     pool_mode:document.getElementById("poolModeInput").value,
     room_password:document.getElementById("pwInput").value,
     team_order:rawTeams.length?rawTeams:["台灣山林","台灣海洋"],
-    team_budgets:teamBudgets
+    team_budgets:teamBudgets,
+    team_passwords:(()=>{const m={};document.querySelectorAll("#teamBudgetsGrid input[data-team-pw]").forEach(inp=>{m[inp.dataset.teamPw]=inp.value.trim();});return m;})()
   };
   const d=await(await fetch("/api/draft/rooms",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json();
   if(d.ok){setMsg(`已建立房間 #${d.room_id}「${payload.title}」`,true);document.getElementById("titleInput").value="";await loadRooms();}

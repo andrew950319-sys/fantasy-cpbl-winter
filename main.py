@@ -2477,6 +2477,10 @@ def ensure_draft_schema(cursor):
         dcols = {r[1] for r in cursor.fetchall()}
         if "room_password" not in dcols:
             cursor.execute("ALTER TABLE draft_rooms ADD COLUMN room_password TEXT NOT NULL DEFAULT ''")
+        cursor.execute("PRAGMA table_info(draft_teams)")
+        tcols = {r[1] for r in cursor.fetchall()}
+        if "team_password" not in tcols:
+            cursor.execute("ALTER TABLE draft_teams ADD COLUMN team_password TEXT NOT NULL DEFAULT ''")
     except Exception:
         pass
 
@@ -2977,10 +2981,14 @@ async def api_draft_auth(room_id: int, payload: dict = Body(...)):
         expected_pwd = str(r_row["room_password"] if hasattr(r_row, "__getitem__") else r_row[2] or "").strip()
         if expected_pwd and pwd != expected_pwd:
             return JSONResponse({"ok": False, "error": "選秀房密碼錯誤"})
-        cursor.execute("SELECT fantasy_team FROM draft_teams WHERE room_id = ?", (room_id,))
-        valid_teams = {str(x[0]).strip() for x in cursor.fetchall()}
-        if not fteam or fteam not in valid_teams:
+        cursor.execute("SELECT fantasy_team, team_password FROM draft_teams WHERE room_id = ?", (room_id,))
+        t_rows = cursor.fetchall()
+        team_pw_db = {str(x[0]).strip(): str(x[1] or "").strip() for x in t_rows}
+        if not fteam or fteam not in team_pw_db:
             return JSONResponse({"ok": False, "error": "請選擇本房間有效的隊伍名稱"})
+        req_tpw = team_pw_db.get(fteam, "")
+        if req_tpw and pwd != req_tpw:
+            return JSONResponse({"ok": False, "error": f"{fteam} 密碼錯誤"})
         return JSONResponse({"ok": True, "fantasy_team": fteam})
     finally:
         conn.close()
