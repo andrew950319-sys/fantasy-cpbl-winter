@@ -11,23 +11,177 @@ async function draftFetch(path, opts={}){
   }
   return fetch(DRAFT_API_BASE + cleanPath, opts);
 }
+
 let roomsCache=[], currentRoomId=null, currentState=null, verifiedTeam=null, selectedPlayerId=null, pollTimer=null;
-const tKey=id=>`draft_token_${id}`, getTok=id=>localStorage.getItem(tKey(id))||'', setTok=(id,v)=>v?localStorage.setItem(tKey(id),v):localStorage.removeItem(tKey(id));
-function updateAuthUI(){const l=document.getElementById('verifiedTeamLabel');l.textContent=verifiedTeam?`已加入：${verifiedTeam}`:'尚未加入';l.style.color=verifiedTeam?'#34d399':'#38bdf8';}
-async function loadRooms(){const d=await(await draftFetch('/api/draft/rooms')).json();if(!d.ok)return;roomsCache=d.rooms||[];const s=document.getElementById('roomSelect'),p=currentRoomId||s.value;s.innerHTML=roomsCache.map(r=>`<option value="${r.id}">#${r.id} ${r.title} (${r.mode}/${r.status})</option>`).join('');if(roomsCache.length){if(p&&roomsCache.some(r=>String(r.id)===String(p)))s.value=p;await onRoomChanged();}else document.getElementById('roomHeading').textContent='目前尚無選秀房';}
-async function onRoomChanged(){currentRoomId=Number(document.getElementById('roomSelect').value);const rm=roomsCache.find(r=>Number(r.id)===currentRoomId);let tList=(rm&&rm.team_order)||[];if(typeof tList==='string'){try{tList=JSON.parse(tList);}catch(e){tList=tList.split(',').map(s=>s.trim()).filter(Boolean);}}document.getElementById('teamSelect').innerHTML=(Array.isArray(tList)?tList:[]).map(t=>`<option value="${t}">${t}</option>`).join('');verifiedTeam=null;await fetchState(Boolean(getTok(currentRoomId)));startPolling();}
-async function joinRoom(){if(!currentRoomId)return;const team=document.getElementById('teamSelect').value,pw=document.getElementById('joinPassword').value,m=document.getElementById('authMsg');const d=await(await draftFetch(`/api/draft/rooms/${currentRoomId}/auth`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fantasy_team:team,password:pw})})).json();if(d.ok){setTok(currentRoomId,d.token);verifiedTeam=d.fantasy_team;m.style.color='#34d399';m.textContent=`已成功以「${d.fantasy_team}」加入選秀房`;updateAuthUI();await fetchState();}else{m.style.color='#f87171';m.textContent=d.error||'加入失敗';}}
-async function fetchState(silent=false){if(!currentRoomId)return;const tok=getTok(currentRoomId),d=await(await draftFetch(`/api/draft/rooms/${currentRoomId}/state`,{headers:tok?{'X-Draft-Token':tok}:{}})).json();if(!d.ok)return;currentState=d;if(d.authenticated_team){verifiedTeam=d.authenticated_team;if(!silent&&!document.getElementById('authMsg').textContent){const m=document.getElementById('authMsg');m.style.color='#34d399';m.textContent=`目前身分：${verifiedTeam}`;}}else if(!silent)verifiedTeam=null;updateAuthUI();renderAll();}
-function renderAll(){if(!currentState)return;const r=currentState.room;document.getElementById('roomHeading').textContent=`#${r.id} ${r.title}`;document.getElementById('roomMeta').textContent=` — 模式：${r.mode}｜狀態：${r.status}｜上限：${r.picks_per_team}人｜入隊：${r.target_slot}`;const b=document.getElementById('liveBanner');if(r.mode==='AUCTION'){const lot=currentState.active_lot;b.innerHTML=lot?`<span class="badge">競標中：${lot.player_name} (${lot.pos})</span><span class="badge">最高價：$${lot.current_bid}（${lot.current_winner||'尚無人出價'}）</span>`:'<span class="muted">目前沒有進行中的競標球員，請由輪值隊伍提名。</span>';}else b.innerHTML=`<span class="badge">目前輪到指名：${currentState.current_turn_team||'-'}</span><span class="badge">第 ${currentState.pick_count+1} 順位</span>`;renderPool();renderActionPanel();renderTeamsPanel();updateCountdown();}
-function renderPool(){const kw=(document.getElementById('poolSearch').value||'').trim().toLowerCase(),pos=document.getElementById('posFilter').value,list=((currentState&&currentState.pool)||[]).filter(x=>(!pos||(x.pos||'').includes(pos))&&(!kw||`${x.name} ${x.pos} ${x.team||''}`.toLowerCase().includes(kw)));document.getElementById('poolList').innerHTML=list.slice(0,120).map(x=>`<div class="pool-item"><div><strong>${x.name}</strong> <span class="muted">${x.pos} / ${x.team||'-'}</span></div><button type="button" class="secondary" onclick="selectPlayer(${x.player_id})">選擇</button></div>`).join('')||'<div class="pool-item muted">無符合條件球員</div>';}
+const tKey=id=>`draft_token_${id}`, teamKey=id=>`draft_team_${id}`;
+const getTok=id=>localStorage.getItem(tKey(id))||'', setTok=(id,v)=>v?localStorage.setItem(tKey(id),v):localStorage.removeItem(tKey(id));
+const getSavedTeam=id=>localStorage.getItem(teamKey(id))||'', setSavedTeam=(id,v)=>v?localStorage.setItem(teamKey(id),v):localStorage.removeItem(teamKey(id));
+
+function updateAuthUI(){
+  const l=document.getElementById('verifiedTeamLabel');
+  l.textContent=verifiedTeam?`已加入：${verifiedTeam}`:'尚未加入';
+  l.style.color=verifiedTeam?'#34d399':'#38bdf8';
+}
+
+async function loadRooms(){
+  const d=await(await draftFetch('/api/draft/rooms')).json();
+  if(!d.ok)return;
+  const newRooms=d.rooms||[];
+  const roomChanged=JSON.stringify(newRooms.map(x=>[x.id,x.title,x.status,x.team_order]))!==JSON.stringify(roomsCache.map(x=>[x.id,x.title,x.status,x.team_order]));
+  roomsCache=newRooms;
+  const s=document.getElementById('roomSelect'), prev=currentRoomId||s.value;
+  if(roomChanged || !s.options.length){
+    s.innerHTML=roomsCache.map(r=>`<option value="${r.id}">#${r.id} ${r.title} (${r.mode}/${r.status})</option>`).join('');
+  }
+  if(roomsCache.length){
+    if(prev&&roomsCache.some(r=>String(r.id)===String(prev)))s.value=prev;
+    if(!currentRoomId || Number(s.value)!==currentRoomId){
+      await onRoomChanged();
+    }
+  }else{
+    currentRoomId=null;
+    document.getElementById('roomHeading').textContent='目前尚無選秀房';
+  }
+}
+
+async function onRoomChanged(){
+  currentRoomId=Number(document.getElementById('roomSelect').value);
+  const rm=roomsCache.find(r=>Number(r.id)===currentRoomId);
+  let tList=(rm&&rm.team_order)||[];
+  if(typeof tList==='string'){try{tList=JSON.parse(tList);}catch(e){tList=tList.split(',').map(s=>s.trim()).filter(Boolean);}}
+  const teamSel=document.getElementById('teamSelect');
+  const prevTeam=teamSel.value;
+  teamSel.innerHTML=(Array.isArray(tList)?tList:[]).map(t=>`<option value="${t}">${t}</option>`).join('');
+  if(prevTeam && Array.isArray(tList) && tList.includes(prevTeam))teamSel.value=prevTeam;
+
+  const savedTeam=getSavedTeam(currentRoomId);
+  verifiedTeam=(getTok(currentRoomId) && savedTeam) ? savedTeam : null;
+  updateAuthUI();
+  await fetchState(true);
+  startPolling();
+}
+
+async function joinRoom(){
+  if(!currentRoomId)return;
+  const team=document.getElementById('teamSelect').value;
+  const pw=document.getElementById('joinPassword').value;
+  const m=document.getElementById('authMsg');
+  const res=await draftFetch(`/api/draft/rooms/${currentRoomId}/auth`,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({fantasy_team:team,password:pw})
+  });
+  const d=await res.json();
+  if(d.ok){
+    const finalTeam=d.fantasy_team||team;
+    setTok(currentRoomId,d.token||'verified');
+    setSavedTeam(currentRoomId,finalTeam);
+    verifiedTeam=finalTeam;
+    m.style.color='#34d399';
+    m.textContent=`已成功以「${finalTeam}」加入選秀房`;
+    updateAuthUI();
+    await fetchState(true);
+  }else{
+    setSavedTeam(currentRoomId,'');
+    verifiedTeam=null;
+    updateAuthUI();
+    m.style.color='#f87171';
+    m.textContent=d.error||'加入失敗';
+  }
+}
+
+async function fetchState(silent=false){
+  if(!currentRoomId)return;
+  const tok=getTok(currentRoomId);
+  const res=await draftFetch(`/api/draft/rooms/${currentRoomId}/state`,{headers:tok?{'X-Draft-Token':tok}:{}});
+  const d=await res.json();
+  if(!d.ok)return;
+  currentState=d;
+  if(d.authenticated_team){
+    verifiedTeam=d.authenticated_team;
+    setSavedTeam(currentRoomId,verifiedTeam);
+  }else if(tok && getSavedTeam(currentRoomId)){
+    verifiedTeam=getSavedTeam(currentRoomId);
+  }else if(!silent){
+    verifiedTeam=null;
+  }
+  updateAuthUI();
+  renderAll();
+}
+
+function renderAll(){
+  if(!currentState)return;
+  const r=currentState.room;
+  document.getElementById('roomHeading').textContent=`#${r.id} ${r.title}`;
+  document.getElementById('roomMeta').textContent=` — 模式：${r.mode}｜狀態：${r.status}｜上限：${r.picks_per_team}人｜入隊：${r.target_slot}`;
+  const b=document.getElementById('liveBanner');
+  if(r.mode==='AUCTION'){
+    const lot=currentState.active_lot;
+    b.innerHTML=lot?`<span class="badge">競標中：${lot.player_name} (${lot.pos})</span><span class="badge">最高價：$${lot.current_bid}（${lot.current_winner||'尚無人出價'}）</span>`:'<span class="muted">目前沒有進行中的競標球員，請由輪值隊伍提名。</span>';
+  }else{
+    b.innerHTML=`<span class="badge">目前輪到指名：${currentState.current_turn_team||'-'}</span><span class="badge">第 ${currentState.pick_count+1} 順位</span>`;
+  }
+  renderPool();renderActionPanel();renderTeamsPanel();updateCountdown();
+}
+
+function renderPool(){
+  const kw=(document.getElementById('poolSearch').value||'').trim().toLowerCase(),pos=document.getElementById('posFilter').value;
+  const list=((currentState&&(currentState.pool||currentState.available_players))||[]).filter(x=>(!pos||(x.pos||'').includes(pos))&&(!kw||`${x.name} ${x.pos} ${x.team||''}`.toLowerCase().includes(kw)));
+  document.getElementById('poolList').innerHTML=list.slice(0,120).map(x=>`<div class="pool-item"><div><strong>${x.name}</strong> <span class="muted">${x.pos} / ${x.team||'-'}</span></div><button type="button" class="secondary" onclick="selectPlayer(${x.player_id||x.id})">選擇</button></div>`).join('')||'<div class="pool-item muted">無符合條件球員</div>';
+}
+
 function selectPlayer(id){selectedPlayerId=id;renderActionPanel();}
-function renderActionPanel(){const el=document.getElementById('actionPanel');if(!currentState)return;if(!verifiedTeam){el.innerHTML='<div class="muted">請先在上方選擇隊伍與密碼加入房間。</div>';return;}const sp=(currentState.pool||[]).find(x=>Number(x.player_id)===Number(selectedPlayerId)),st=sp?`已選球員：<strong>${sp.name}</strong> (${sp.pos})`:'尚未從左側選擇球員';if(currentState.room.mode==='AUCTION'){const lot=currentState.active_lot;if(!lot)el.innerHTML=`<div class="row">${st}</div><div class="row"><label class="muted">起標價 <input id="startBidInput" type="number" value="1" min="1" style="width:80px"/></label><button type="button" onclick="nominatePlayer()">提名此球員競標</button></div>`;else{const nm=Number(lot.current_bid||1)+1;el.innerHTML=`<div class="row">競標標的：<strong>${lot.player_name}</strong> (${lot.pos})｜目前最高：$${lot.current_bid} (${lot.current_winner||'-'})</div><div class="row"><label class="muted">出價 <input id="bidAmountInput" type="number" value="${nm}" min="${nm}" style="width:90px"/></label><button type="button" onclick="placeBid()">送出出價</button></div>`;}}else el.innerHTML=`<div class="row">${st}</div><div class="row"><button type="button" onclick="makePick()">確認指名此球員</button></div>`;}
+
+function renderActionPanel(){
+  const el=document.getElementById('actionPanel');
+  if(!currentState)return;
+  if(!verifiedTeam){el.innerHTML='<div class="muted">請先在上方選擇隊伍與密碼加入房間。</div>';return;}
+  const sp=((currentState.pool||currentState.available_players)||[]).find(x=>Number(x.player_id||x.id)===Number(selectedPlayerId));
+  const st=sp?`已選球員：<strong>${sp.name}</strong> (${sp.pos})`:'尚未從左側選擇球員';
+  if(currentState.room.mode==='AUCTION'){
+    const lot=currentState.active_lot;
+    if(!lot){
+      el.innerHTML=`<div class="row">${st}</div><div class="row"><label class="muted">起標價 <input id="startBidInput" type="number" value="1" min="1" style="width:80px"/></label><button type="button" onclick="nominatePlayer()">提名此球員競標</button></div>`;
+    }else{
+      const nm=Number(lot.current_bid||1)+1;
+      el.innerHTML=`<div class="row">競標標的：<strong>${lot.player_name}</strong> (${lot.pos})｜目前最高：$${lot.current_bid} (${lot.current_winner||'-'})</div><div class="row"><label class="muted">出價 <input id="bidAmountInput" type="number" value="${nm}" min="${nm}" style="width:90px"/></label><button type="button" onclick="placeBid()">送出出價</button></div>`;
+    }
+  }else{
+    el.innerHTML=`<div class="row">${st}</div><div class="row"><button type="button" onclick="makePick()">確認指名此球員</button></div>`;
+  }
+}
+
 async function nominatePlayer(){if(!selectedPlayerId)return setMsg('請先選擇一位球員');const sb=Number(document.getElementById('startBidInput')?.value||1),d=await(await draftFetch(`/api/draft/rooms/${currentRoomId}/nominate`,{method:'POST',headers:{'Content-Type':'application/json','X-Draft-Token':getTok(currentRoomId)},body:JSON.stringify({player_id:selectedPlayerId,start_bid:sb})})).json();setMsg(d.ok?'已發起競標':(d.error||'提名失敗'));await fetchState(true);}
 async function placeBid(){const amt=Number(document.getElementById('bidAmountInput')?.value||0),d=await(await draftFetch(`/api/draft/rooms/${currentRoomId}/bid`,{method:'POST',headers:{'Content-Type':'application/json','X-Draft-Token':getTok(currentRoomId)},body:JSON.stringify({amount:amt})})).json();setMsg(d.ok?`已出價 $${amt}`:(d.error||'出價失敗'));await fetchState(true);}
 async function makePick(){if(!selectedPlayerId)return setMsg('請先選擇一位球員');const d=await(await draftFetch(`/api/draft/rooms/${currentRoomId}/pick`,{method:'POST',headers:{'Content-Type':'application/json','X-Draft-Token':getTok(currentRoomId)},body:JSON.stringify({player_id:selectedPlayerId})})).json();setMsg(d.ok?'指名成功':(d.error||'指名失敗'));await fetchState(true);}
-function renderTeamsPanel(){const ts=(currentState&&currentState.teams)||[];document.getElementById('teamsPanel').innerHTML=ts.map(t=>`<div style="border-bottom:1px solid #334155;padding:8px 0"><div><strong>${t.fantasy_team}</strong> <span class="muted">剩餘預算：$${t.budget_remaining}｜已選 ${(t.picks||[]).length} 人</span></div><div class="muted">${(t.picks||[]).map(x=>`${x.player_name}($${x.price})`).join('、')||'尚無球員'}</div></div>`).join('')||'<div class="muted">尚無隊伍資料</div>';}
-function updateCountdown(){const el=document.getElementById('countdown');if(!currentState||(currentState.seconds_remaining===undefined&&currentState.seconds_remaining!==0)){el.textContent='--s';return;}el.textContent=`${Math.max(0,Math.floor(currentState.seconds_remaining))}s`;}
+
+function renderTeamsPanel(){
+  const ts=(currentState&&currentState.teams)||[];
+  const allPicks=(currentState&&currentState.picks)||[];
+  document.getElementById('teamsPanel').innerHTML=ts.map(t=>{
+    const budget=(t.remaining_budget!==undefined)?t.remaining_budget:((t.budget_remaining!==undefined)?t.budget_remaining:'--');
+    const teamPicks=Array.isArray(t.picks)?t.picks:allPicks.filter(p=>p.fantasy_team===t.fantasy_team);
+    return `<div style="border-bottom:1px solid #334155;padding:8px 0"><div><strong>${t.fantasy_team}</strong> <span class="muted">剩餘預算：$${budget}｜已選 ${teamPicks.length} 人</span></div><div class="muted">${teamPicks.map(x=>`${x.player_name}($${x.price||x.bid_amount||0})`).join('、')||'尚無球員'}</div></div>`;
+  }).join('')||'<div class="muted">尚無隊伍資料</div>';
+}
+
+function updateCountdown(){
+  const el=document.getElementById('countdown');
+  const rem=(currentState&&(currentState.seconds_remaining!==undefined?currentState.seconds_remaining:currentState.remaining_seconds));
+  if(rem===undefined||rem===null){el.textContent='--s';return;}
+  el.textContent=`${Math.max(0,Math.floor(rem))}s`;
+}
+
 function setMsg(m){document.getElementById('draftMsg').textContent=m||'';}
-function startPolling(){if(pollTimer)clearInterval(pollTimer);let pollTick=0;pollTimer=setInterval(()=>{pollTick+=1;if(currentState&&currentState.seconds_remaining>0){currentState.seconds_remaining-=1;updateCountdown();}fetchState(true);if(pollTick%5===0)loadRooms();},1000);}
+function startPolling(){
+  if(pollTimer)clearInterval(pollTimer);
+  let pollTick=0;
+  pollTimer=setInterval(()=>{
+    pollTick+=1;
+    if(currentState&&currentState.seconds_remaining>0){currentState.seconds_remaining-=1;updateCountdown();}
+    fetchState(true);
+    if(pollTick%5===0)loadRooms();
+  },1000);
+}
 loadRooms();
 </script></body></html>
