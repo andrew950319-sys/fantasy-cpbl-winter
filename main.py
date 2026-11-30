@@ -3205,12 +3205,11 @@ async def api_draft_finish(room_id: int):
     try:
         ensure_extended_schema(cursor)
         ensure_draft_schema(cursor)
-        cursor.execute("""
-            UPDATE draft_rooms
-            SET status = 'FINISHED', current_player_id = '', deadline_ts = 0
-            WHERE id = ?
-        """, (room_id,))
         imported = _draft_import_to_rosters(cursor, room_id)
+        cursor.execute("DELETE FROM draft_bids WHERE room_id = ?", (room_id,))
+        cursor.execute("DELETE FROM draft_picks WHERE room_id = ?", (room_id,))
+        cursor.execute("DELETE FROM draft_teams WHERE room_id = ?", (room_id,))
+        cursor.execute("DELETE FROM draft_rooms WHERE id = ?", (room_id,))
         conn.commit()
         return JSONResponse({"ok": True, "imported": imported})
     finally:
