@@ -2875,7 +2875,11 @@ async def api_draft_rooms():
     try:
         ensure_extended_schema(cursor)
         ensure_draft_schema(cursor)
-        cursor.execute("SELECT * FROM draft_rooms ORDER BY id DESC")
+        cursor.execute("DELETE FROM draft_bids WHERE room_id IN (SELECT id FROM draft_rooms WHERE status = 'FINISHED')")
+        cursor.execute("DELETE FROM draft_picks WHERE room_id IN (SELECT id FROM draft_rooms WHERE status = 'FINISHED')")
+        cursor.execute("DELETE FROM draft_teams WHERE room_id IN (SELECT id FROM draft_rooms WHERE status = 'FINISHED')")
+        cursor.execute("DELETE FROM draft_rooms WHERE status = 'FINISHED'")
+        cursor.execute("SELECT * FROM draft_rooms WHERE status != 'FINISHED' ORDER BY id DESC")
         rooms = [dict(r) for r in cursor.fetchall()]
         for rm in rooms:
             if not rm.get("team_order"):
