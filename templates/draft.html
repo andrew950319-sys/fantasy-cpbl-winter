@@ -127,7 +127,7 @@ function renderAll(){
 function renderPool(){
   const kw=(document.getElementById('poolSearch').value||'').trim().toLowerCase(),pos=document.getElementById('posFilter').value;
   const list=((currentState&&(currentState.pool||currentState.available_players))||[]).filter(x=>(!pos||(x.pos||'').includes(pos))&&(!kw||`${x.name} ${x.pos} ${x.team||''}`.toLowerCase().includes(kw)));
-  document.getElementById('poolList').innerHTML=list.slice(0,120).map(x=>`<div class="pool-item"><div><strong>${x.name}</strong> <span class="muted">${x.pos} / ${x.team||'-'}</span></div><button type="button" class="secondary" onclick="selectPlayer(${x.player_id||x.id})">選擇</button></div>`).join('')||'<div class="pool-item muted">無符合條件球員</div>';
+  document.getElementById('poolList').innerHTML=list.slice(0,120).map(x=>{const pid=String(x.player_id??x.id??'');return `<div class="pool-item"><div><strong>${x.name}</strong> <span class="muted">${x.pos} / ${x.team||'-'}</span></div><button type="button" class="secondary" onclick='selectPlayer(${JSON.stringify(pid)})'>選擇</button></div>`;}).join('')||'<div class="pool-item muted">無符合條件球員</div>';
 }
 
 function selectPlayer(id){selectedPlayerId=id;renderActionPanel();}
@@ -136,7 +136,7 @@ function renderActionPanel(){
   const el=document.getElementById('actionPanel');
   if(!currentState)return;
   if(!verifiedTeam){el.innerHTML='<div class="muted">請先在上方選擇隊伍與密碼加入房間。</div>';return;}
-  const sp=((currentState.pool||currentState.available_players)||[]).find(x=>Number(x.player_id||x.id)===Number(selectedPlayerId));
+  const sp=((currentState.pool||currentState.available_players)||[]).find(x=>String(x.player_id??x.id??'')===String(selectedPlayerId??''));
   const st=sp?`已選球員：<strong>${sp.name}</strong> (${sp.pos})`:'尚未從左側選擇球員';
   if(currentState.room.mode==='AUCTION'){
     const lot=currentState.active_lot;

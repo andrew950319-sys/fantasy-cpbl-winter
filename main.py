@@ -2703,22 +2703,30 @@ def _draft_available_players(cursor, room: dict) -> list[dict]:
     result = []
     custom_set = set(custom_ids)
     for r in cursor.fetchall():
-        pid = str(r[0])
+        pid = str(r[0]).strip()
+        pname = str(r[1] or pid).strip()
         if pid in picked_ids:
             continue
         if pool_mode == "FA" and pid in rostered_ids:
             continue
-        if pool_mode == "CUSTOM" and pid not in custom_set:
+        if pool_mode == "CUSTOM" and (pid not in custom_set and pname not in custom_set):
             continue
         result.append({
             "player_id": pid,
-            "name": str(r[1] or pid),
+            "name": pname,
             "pos": str(r[2] or ""),
             "team": str(r[3] or ""),
         })
     if pool_mode == "CUSTOM" and custom_ids:
-        order_map = {pid: idx for idx, pid in enumerate(custom_ids)}
-        result.sort(key=lambda x: (order_map.get(x["player_id"], 999999), x["player_id"]))
+        order_map = {}
+        for idx, token in enumerate(custom_ids):
+            order_map.setdefault(token, idx)
+        result.sort(
+            key=lambda x: (
+                min(order_map.get(x["player_id"], 999999), order_map.get(x["name"], 999999)),
+                x["player_id"],
+            )
+        )
     else:
         result.sort(key=lambda x: (x["pos"], x["name"], x["player_id"]))
     return result
