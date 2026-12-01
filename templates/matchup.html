@@ -199,8 +199,12 @@
               </div>
             </div>
             <div class="flex items-center gap-1.5">
+              {% if p.is_game_locked %}
+              <span title="{{ p.game_lock_reason }}" class="px-2 py-0.5 rounded bg-rose-950/80 border border-rose-700/60 text-rose-300 text-[11px]">已開賽鎖定</span>
+              {% endif %}
               <select onchange="movePlayer('{{ p.player_id }}', 'ACTIVE', this.value)"
-                      class="bg-slate-800 border border-slate-700 text-slate-100 rounded px-2 py-1 text-xs">
+                      {% if p.is_game_locked %}disabled title="{{ p.game_lock_reason }}"{% endif %}
+                      class="bg-slate-800 border border-slate-700 text-slate-100 rounded px-2 py-1 text-xs disabled:opacity-45 disabled:cursor-not-allowed">
                 {% for slot_code in lineup_slots_ordered %}
                 <option value="{{ slot_code }}" {% if p.is_scoring and p.lineup_slot == slot_code %}selected{% endif %}>{{ slot_labels.get(slot_code, slot_code) }}</option>
                 {% endfor %}
@@ -510,10 +514,13 @@
       const data = await res.json();
       if (!data.ok) {
         alert(data.error || "調度失敗");
-        location.reload();
         return;
       }
-      location.reload();
+      const url = new URL(window.location.href);
+      if (data.target_date || target_date) {
+        url.searchParams.set("target_date", data.target_date || target_date);
+      }
+      window.location.href = url.toString();
     }
 
     async function releasePlayer(playerId, playerName) {

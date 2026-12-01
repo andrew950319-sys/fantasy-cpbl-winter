@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import os
 import sqlite3
 import threading
@@ -752,13 +752,38 @@ def _has_game_stats_imported(cursor, game_key: str, game_date: str) -> bool:
     return cursor.fetchone() is not None
 
 
+TW_TZ = timezone(timedelta(hours=8))
+
+
+def now_tw() -> datetime:
+    return datetime.now(TW_TZ).replace(tzinfo=None)
+
+
+def today_tw() -> date:
+    return now_tw().date()
+
+
+def normalize_real_team_name(name: str | None) -> str:
+    s = (name or "").strip()
+    alias = {
+        "海洋": "台灣海洋",
+        "海洋隊": "台灣海洋",
+        "台灣海洋隊": "台灣海洋",
+        "山林": "台灣山林",
+        "山林隊": "台灣山林",
+        "台灣山林隊": "台灣山林",
+    }
+    return alias.get(s, s)
+
+
 def _parse_game_start_dt(game_date_str: str, start_time_str: str) -> datetime | None:
     st_str = (start_time_str or "").strip()
     g_date = (game_date_str or "").strip()
     if not st_str:
         return None
     try:
-        return datetime.fromisoformat(st_str)
+        dt = datetime.fromisoformat(st_str)
+        return dt.replace(tzinfo=None)
     except ValueError:
         pass
     for fmt in ("%H:%M", "%H:%M:%S"):
@@ -772,26 +797,34 @@ def _parse_game_start_dt(game_date_str: str, start_time_str: str) -> datetime | 
 
 
 def is_game_locked_for_team(cursor, real_team: str | None, target_date: str | None = None) -> tuple[bool, str]:
-    if not real_team:
+    team_norm = normalize_real_team_name(real_team)
+    if not team_norm:
         return False, ""
-    check_date = (target_date or date.today().isoformat()).strip()
-    today_str = date.today().isoformat()
+    now_dt = now_tw()
+    today_str = now_dt.date().isoformat()
+    check_date = (target_date or today_str).strip()
     if check_date > today_str:
         return False, ""
     cursor.execute("""
         SELECT game_key, game_date, start_time, away_team, home_team
         FROM cpbl_games
-        WHERE game_date = ? AND (away_team = ? OR home_team = ?)
+        WHERE game_date = ?
         ORDER BY start_time ASC
-    """, (check_date, real_team, real_team))
+    """, (check_date,))
     rows = cursor.fetchall()
-    now_dt = datetime.now()
     for r in rows:
+        away_norm = normalize_real_team_name(r["away_team"])
+        home_norm = normalize_real_team_name(r["home_team"])
+        if team_norm not in (away_norm, home_norm):
+            continue
         st_dt = _parse_game_start_dt(r["game_date"], r["start_time"])
         if not st_dt:
-            continue
+            # 過去日期若無開賽時間則視為已結束鎖定；當天無開賽時間則預設 12:00 鎖定
+            if check_date < today_str:
+                return True, f"現實球隊【{team_norm}】於 {r['game_date']} 賽程已結束，該日陣容已鎖定"
+            st_dt = datetime.combine(date.fromisoformat(check_date), datetime.strptime("12:00", "%H:%M").time())
         if now_dt >= st_dt:
-            return True, f"現實球隊【{real_team}】於 {r['game_date']} {st_dt.strftime('%H:%M')} 已開賽，該隊球員不得更動"
+            return True, f"現實球隊【{team_norm}】於 {r['game_date']} {st_dt.strftime('%H:%M')} 已開賽，該隊球員不得更動"
     return False, ""
 
 
@@ -1195,6 +1228,9 @@ def get_team_players_with_stats(
             item["slot"] = r_slot
             item["is_scoring"] = (r_slot == "ACTIVE" and l_slot in SCORING_LINEUP_SLOTS)
             item["slot_label"] = format_slot_label(l_slot if r_slot == "ACTIVE" else r_slot)
+        g_locked, g_reason = is_game_locked_for_team(cursor, item.get("real_team"), eff_date)
+        item["is_game_locked"] = g_locked
+        item["game_lock_reason"] = g_reason
     conn.close()
 
     grouped = {
@@ -1612,7 +1648,7 @@ def read_matchup(
     clear_free_agent_players()
     logged_team = resolve_logged_team(request, code)
     available_dates = get_available_dates()
-    today_dt = date.today()
+    today_dt = today_tw()
     today_str = today_dt.isoformat()
 
     selected_week = week if week in SCHEDULE_WEEK_MAP else get_default_week_for_today(today_str)
@@ -1847,7 +1883,7 @@ def api_lineup_move(request: Request, payload: LineupMovePayload):
     if not logged_team:
         return JSONResponse({"ok": False, "error": "尚未登入"}, status_code=401)
 
-    target_date = (payload.target_date or date.today().isoformat()).strip()
+    target_date = (payload.target_date or today_tw().isoformat()).strip()
     try:
         date.fromisoformat(target_date)
     except ValueError:
@@ -1963,7 +1999,7 @@ def api_lineup_move(request: Request, payload: LineupMovePayload):
             eff_map[occupant["player_id"]] = {"roster_slot": "ACTIVE", "lineup_slot": occ_target_slot}
             save_daily_lineup_snapshot(cursor, logged_team, target_date, eff_map)
 
-            if target_date >= date.today().isoformat():
+            if target_date >= today_tw().isoformat():
                 cursor.execute("""
                     UPDATE team_rosters
                     SET fantasy_team = ?, roster_slot = 'ACTIVE', lineup_slot = ?,
@@ -1987,7 +2023,7 @@ def api_lineup_move(request: Request, payload: LineupMovePayload):
         if new_roster == "RELEASED":
             eff_map.pop(payload.player_id, None)
             save_daily_lineup_snapshot(cursor, logged_team, target_date, eff_map)
-            if target_date >= date.today().isoformat():
+            if target_date >= today_tw().isoformat():
                 cursor.execute("""
                     UPDATE team_rosters
                     SET fantasy_team = '', roster_slot = 'RELEASED', lineup_slot = 'BN',
@@ -1998,7 +2034,7 @@ def api_lineup_move(request: Request, payload: LineupMovePayload):
             final_lineup = new_lineup if new_roster == "ACTIVE" else "BN"
             eff_map[payload.player_id] = {"roster_slot": new_roster, "lineup_slot": final_lineup}
             save_daily_lineup_snapshot(cursor, logged_team, target_date, eff_map)
-            if target_date >= date.today().isoformat():
+            if target_date >= today_tw().isoformat():
                 cursor.execute("""
                     UPDATE team_rosters
                     SET fantasy_team = ?, roster_slot = ?, lineup_slot = ?,
