@@ -78,12 +78,25 @@ def get_default_week_for_today(today_str: str | None = None) -> str:
     return "2026-11-30_2026-12-04"
 
 
-def get_default_stat_date(available_dates: list[str], today_str: str | None = None) -> str:
-    d_str = today_str or date.today().isoformat()
-    if d_str in available_dates:
+def get_default_stat_date(
+    available_dates: list[str],
+    today_str: str | None = None,
+    week_key: str | None = None,
+) -> str:
+    d_str = today_str or today_tw().isoformat()
+    week_dates = list(available_dates or [])
+    if week_key and week_key in SCHEDULE_WEEK_MAP:
+        w = SCHEDULE_WEEK_MAP[week_key]
+        filtered = [d for d in week_dates if w["start_date"] <= d <= w["end_date"]]
+        if filtered:
+            week_dates = filtered
+    if d_str in week_dates:
         return d_str
-    if d_str <= "2026-11-23" and "2026-11-23" in available_dates:
-        return "2026-11-23"
+    past_or_today = [d for d in week_dates if d <= d_str]
+    if past_or_today:
+        return sorted(past_or_today)[-1]
+    if week_dates:
+        return sorted(week_dates)[0]
     return "ALL"
 
 
@@ -1652,37 +1665,63 @@ def read_matchup(
     today_str = today_dt.isoformat()
 
     selected_week = week if week in SCHEDULE_WEEK_MAP else get_default_week_for_today(today_str)
-    if stat_date:
-        selected_date = stat_date if (stat_date == "ALL" or stat_date in available_dates) else "ALL"
-    else:
-        selected_date = get_default_stat_date(available_dates, today_str)
 
-    upcoming_dates = [(today_dt + timedelta(days=i)).isoformat() for i in range(-1, 8)]
-    date_pool = set(available_dates) | set(upcoming_dates)
+    week_game_dates: list[str] = []
     try:
         c_tmp = get_db()
         cur_tmp = c_tmp.cursor()
         ensure_extended_schema(cur_tmp)
-        cur_tmp.execute("SELECT DISTINCT game_date FROM cpbl_games WHERE game_date IS NOT NULL AND game_date != ''")
-        for r_d in cur_tmp.fetchall():
-            date_pool.add(str(r_d["game_date"]).strip())
-        cur_tmp.execute("SELECT DISTINCT stat_date FROM daily_lineups WHERE stat_date IS NOT NULL AND stat_date != ''")
-        for r_d in cur_tmp.fetchall():
-            date_pool.add(str(r_d["stat_date"]).strip())
+        if selected_week in SCHEDULE_WEEK_MAP:
+            w_info = SCHEDULE_WEEK_MAP[selected_week]
+            cur_tmp.execute(
+                """
+                SELECT DISTINCT game_date
+                FROM cpbl_games
+                WHERE game_date IS NOT NULL AND game_date != ''
+                  AND (week_key = ? OR (game_date >= ? AND game_date <= ?))
+                ORDER BY game_date ASC
+                """,
+                (selected_week, w_info["start_date"], w_info["end_date"]),
+            )
+            week_game_dates = [str(r_d["game_date"]).strip() for r_d in cur_tmp.fetchall()]
+        else:
+            cur_tmp.execute(
+                """
+                SELECT DISTINCT game_date
+                FROM cpbl_games
+                WHERE game_date IS NOT NULL AND game_date != ''
+                ORDER BY game_date ASC
+                """
+            )
+            week_game_dates = [str(r_d["game_date"]).strip() for r_d in cur_tmp.fetchall()]
         c_tmp.close()
     except Exception:
-        pass
-    lineup_dates = sorted(date_pool, reverse=True)
+        week_game_dates = []
+
+    if selected_week in SCHEDULE_WEEK_MAP:
+        w_info = SCHEDULE_WEEK_MAP[selected_week]
+        week_stat_dates = [d for d in available_dates if w_info["start_date"] <= d <= w_info["end_date"]]
+        if week_game_dates:
+            game_date_set = set(week_game_dates)
+            week_stat_dates = [d for d in week_stat_dates if d in game_date_set] or week_stat_dates
+        available_dates = sorted(set(week_stat_dates) | (set(week_game_dates) & set(available_dates)), reverse=True)
+    else:
+        available_dates = sorted(set(available_dates), reverse=True)
+
+    if stat_date:
+        selected_date = stat_date if (stat_date == "ALL" or stat_date in available_dates) else get_default_stat_date(available_dates, today_str, selected_week)
+    else:
+        selected_date = get_default_stat_date(available_dates, today_str, selected_week)
+
+    lineup_dates = sorted(set(week_game_dates), reverse=True)
     if target_date and target_date in lineup_dates:
         selected_target_date = target_date
-    elif target_date:
-        try:
-            date.fromisoformat(target_date)
-            selected_target_date = target_date
-            if selected_target_date not in lineup_dates:
-                lineup_dates = sorted(set(lineup_dates) | {selected_target_date}, reverse=True)
-        except ValueError:
+    elif lineup_dates:
+        if today_str in lineup_dates:
             selected_target_date = today_str
+        else:
+            past_games = [d for d in lineup_dates if d <= today_str]
+            selected_target_date = past_games[0] if past_games else lineup_dates[-1]
     else:
         selected_target_date = today_str
 

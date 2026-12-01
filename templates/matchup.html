@@ -92,7 +92,7 @@
       <input type="hidden" name="code" value="{{ logged_code }}" />
       <div>
         <label class="text-xs text-slate-400 mr-2">賽程週次</label>
-        <select name="week" onchange="this.form.submit()" class="bg-slate-800 border border-slate-700 text-slate-100 rounded-lg px-3 py-1.5 text-sm">
+        <select name="week" onchange="const f=this.form; const sd=f.querySelector('[name=stat_date]'); if(sd) sd.value=''; const td=f.querySelector('[name=target_date]'); if(td) td.value=''; f.submit();" class="bg-slate-800 border border-slate-700 text-slate-100 rounded-lg px-3 py-1.5 text-sm">
           {% for w in schedule_weeks %}
           <option value="{{ w.key }}" {% if selected_week == w.key %}selected{% endif %}>{{ w.label }}</option>
           {% endfor %}
