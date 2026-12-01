@@ -1426,16 +1426,27 @@ def settle_finished_weeks(cursor, today_str: str | None = None, force_week_key: 
 
 
 def get_pending_standing_popup(cursor, team_name: str | None, today_str: str | None = None) -> dict | None:
-    d_now = (today_str or date.today().isoformat()).strip()
-    settle_finished_weeks(cursor, d_now)
     target_team = (team_name or '').strip()
-    if target_team not in STANDINGS_TEST_TEAMS:
-        target_team = STANDINGS_TEST_TEAMS[0]
-    cursor.execute('SELECT * FROM weekly_matchup_results ORDER BY end_date DESC, start_date DESC')
+    if not target_team:
+        return None
+    d_now = (today_str or today_tw().isoformat()).strip()
+    settle_finished_weeks(cursor, d_now)
+    cursor.execute(
+        """
+        SELECT * FROM weekly_matchup_results
+        WHERE end_date < ?
+          AND (team_a = ? OR team_b = ?)
+        ORDER BY end_date DESC, start_date DESC
+        """,
+        (d_now, target_team, target_team),
+    )
     rows = [dict(r) for r in cursor.fetchall()]
     for r in rows:
         w_key = r['week_key']
-        cursor.execute('SELECT 1 FROM standing_popup_seen WHERE fantasy_team = ? AND week_key = ? LIMIT 1', (target_team, w_key))
+        cursor.execute(
+            'SELECT 1 FROM standing_popup_seen WHERE fantasy_team = ? AND week_key = ? LIMIT 1',
+            (target_team, w_key),
+        )
         if cursor.fetchone():
             continue
         try:
@@ -1794,15 +1805,16 @@ def read_matchup(
     )
 
     standing_popup = None
-    try:
-        c_pop = get_db()
-        cur_pop = c_pop.cursor()
-        ensure_extended_schema(cur_pop)
-        standing_popup = get_pending_standing_popup(cur_pop, logged_team, today_str)
-        c_pop.commit()
-        c_pop.close()
-    except Exception:
-        standing_popup = None
+    if logged_team:
+        try:
+            c_pop = get_db()
+            cur_pop = c_pop.cursor()
+            ensure_extended_schema(cur_pop)
+            standing_popup = get_pending_standing_popup(cur_pop, logged_team, today_str)
+            c_pop.commit()
+            c_pop.close()
+        except Exception:
+            standing_popup = None
 
     response = templates.TemplateResponse(
         request=request,
@@ -2502,7 +2514,8 @@ async def api_dismiss_standing_popup(request: Request):
     data = await request.json()
     team = (data.get("team") or "").strip()
     week_key = (data.get("week_key") or "").strip()
-    if team not in STANDINGS_TEST_TEAMS or not week_key:
+    valid_teams = set(STANDINGS_TEST_TEAMS) | set(ALL_AVAILABLE_TEAMS)
+    if team not in valid_teams or not week_key:
         return JSONResponse({"ok": False, "error": "參數無效"}, status_code=400)
 
     conn = get_db()
@@ -2510,7 +2523,7 @@ async def api_dismiss_standing_popup(request: Request):
     try:
         ensure_extended_schema(cursor)
         cursor.execute("""
-            INSERT OR IGNORE INTO standing_popup_seen (fantasy_team, week_key, seen_at)
+            INSERT OR REPLACE INTO standing_popup_seen (fantasy_team, week_key, seen_at)
             VALUES (?, ?, CURRENT_TIMESTAMP)
         """, (team, week_key))
         conn.commit()

@@ -696,8 +696,28 @@
       {% if standing_popup.details %}
       <div class="overflow-x-auto rounded-xl border border-slate-800">
         <table class="w-full text-xs text-left">
-          <thead class="bg-slate-950 text-slate-400 border-b border-slate-800"><tr><th class="py-2 px-3">類別</th><th class="py-2 px-3">{{ standing_popup.team_a }}</th><th class="py-2 px-3">{{ standing_popup.team_b }}</th><th class="py-2 px-3">{{ standing_popup.team_a }} 結果</th></tr></thead>
-          <tbody class="divide-y divide-slate-800/70">{% for d in standing_popup.details %}<tr><td class="py-1.5 px-3 font-medium text-slate-200">{{ d.label }}</td><td class="py-1.5 px-3 font-mono text-slate-200">{{ d.a_disp }}</td><td class="py-1.5 px-3 font-mono text-slate-200">{{ d.b_disp }}</td><td class="py-1.5 px-3 font-semibold">{% if d.result_a == "win" %}<span class="text-emerald-400">勝</span>{% elif d.result_a == "loss" %}<span class="text-rose-400">敗</span>{% else %}<span class="text-amber-300">和</span>{% endif %}</td></tr>{% endfor %}</tbody>
+          <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 px-3">比項類別</th>
+              <th class="py-2 px-3">{{ standing_popup.team_a }}</th>
+              <th class="py-2 px-3">{{ standing_popup.team_b }}</th>
+              <th class="py-2 px-3">{{ standing_popup.team_a }} 結果</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/70">
+            {% for d in standing_popup.details %}
+            <tr>
+              <td class="py-1.5 px-3 font-medium text-slate-200">{{ d.name or d.label }}</td>
+              <td class="py-1.5 px-3 font-mono text-slate-200">{{ d.team_a_val if d.team_a_val is defined else d.a_disp }}</td>
+              <td class="py-1.5 px-3 font-mono text-slate-200">{{ d.team_b_val if d.team_b_val is defined else d.b_disp }}</td>
+              <td class="py-1.5 px-3 font-semibold">
+                {% if d.result_a == "win" %}<span class="text-emerald-400">勝</span>
+                {% elif d.result_a == "loss" %}<span class="text-rose-400">敗</span>
+                {% else %}<span class="text-amber-300">和</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
         </table>
       </div>
       {% endif %}
@@ -710,14 +730,22 @@
   <script>
     async function dismissStandingPopup() {
       const modal = document.getElementById("standingPopupModal");
-      if (modal) modal.classList.add("hidden");
       try {
-        await fetch("/api/standings/dismiss-popup", {
+        const res = await fetch("/api/standings/dismiss-popup", {
           method: "POST",
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({team: {{ standing_popup.team | tojson }}, week_key: {{ standing_popup.week_key | tojson }}})
         });
-      } catch (e) { console.error(e); }
+        const data = await res.json();
+        if (data && data.ok && modal) {
+          modal.classList.add("hidden");
+        } else if (modal) {
+          modal.classList.add("hidden");
+        }
+      } catch (e) {
+        console.error(e);
+        if (modal) modal.classList.add("hidden");
+      }
     }
   </script>
   {% endif %}
